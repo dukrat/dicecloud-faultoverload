@@ -1,24 +1,54 @@
-version: "3.7"
 services:
-  web:
+  dicecloud-db:
+    image: mongo:7
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: meteor
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?set MONGO_PASSWORD in .env}
+    volumes:
+      - ./data/db:/data/db:Z
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --eval \"db.adminCommand('ping').ok\" || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+
+  dicecloud:
     build:
       context: ./
-    volumes:
-      - .:/home/dicecloud/DiceCloud
+    restart: unless-stopped
+    depends_on:
+      dicecloud-db:
+        condition: service_healthy
     ports:
       - "3000:3000"
-      - "3003:3003"
-    # entrypoint: /bin/bash
-    # stdin_open: true
-    # tty: true
-      - '3000:3000' #The internal port should match the port set in the environmental variables
+    environment:
+      ROOT_URL: ${ROOT_URL:-http://localhost:3000}
+      PORT: "3000"
+      MONGO_URL: mongodb://meteor:${MONGO_PASSWORD}@dicecloud-db:27017/meteor?authSource=admin
+      METEOR_SETTINGS: '{"public":{"environment":"production","disablePatreon":true}}'
     volumes:
-      #Images that users upload and archived characters are files, not database records.
-      #Without these they are lost whenever the container is replaced.
-      #Named volumes rather than folders: the app runs as a non-root user and cannot
-      #write to a folder that Docker creates.
       - user-images:/app/programs/server/assets/app/userImages
       - archived-characters:/app/programs/server/assets/app/archiveCreatures
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/ || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+
+  dicecloud-library-sync:
+    build:
+      context: ./docker/library-sync
+    restart: unless-stopped
+    depends_on:
+      dicecloud:
+        condition: service_healthy
+    environment:
+      MONGO_URL: mongodb://meteor:${MONGO_PASSWORD}@dicecloud-db:27017/meteor?authSource=admin
+    volumes:
+      - ./library-sync.yml:/config/config.yml:ro
 
 volumes:
   user-images:

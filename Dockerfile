@@ -1,32 +1,5 @@
-FROM ubuntu:latest
-RUN apt-get update --quiet \
-    && apt-get install --quiet --yes \
-    bsdtar \
-    curl \
-    git
-RUN ln --symbolic --force $(which bsdtar) $(which tar)
-RUN useradd --create-home --shell /bin/bash dicecloud
-USER dicecloud
-WORKDIR /home/dicecloud
-RUN curl https://install.meteor.com/?release=1.8.0.2 | sh
-ENV PATH="${PATH}:/home/dicecloud/.meteor"
-COPY dev.sh ./dev.sh
-ENTRYPOINT ./dev.sh
-# DiceCloud self-hosted image, built from this checkout.
-#
-# Recipe from https://github.com/arbel-arad/DiceCloud (develop @ 2089275), which produced
-# the image forgejo.spacetime.technology/arbel/dicecloud built 2025-03-25. Changes from
-# that file:
-#   - builder is node:16-bookworm-slim instead of node:16-slim, and installs
-#     `libarchive-tools` instead of the `bsdtar` package name
-#   - runtime is node:14-alpine instead of node:15-alpine
-#   - copies the app source after installing Meteor, so the install layer stays cached
-#   - adds OCI labels
-# See README.md, "Self-hosted Docker image".
-
-# ===== STAGE 1: Meteor builder =====
-# node:16-slim is Debian buster, whose package repositories are gone, hence bookworm
-FROM node:16-bookworm-slim AS builder
+# Meteor doesn't like musl so we'll build in the latest node 14 that still has an archived repo (bullseye is messed up)
+FROM node:14.21.3-buster-slim as builder
 
 ENV METEOR_ALLOW_SUPERUSER=true \
     METEOR_DISABLE_OPTIMISTIC_CACHING=true \
@@ -37,21 +10,27 @@ ENV METEOR_ALLOW_SUPERUSER=true \
 RUN adduser --system --group --home /base mt && chown -R mt:mt /base
 WORKDIR /base
 
+# the node image doesn't have the archive repos in it so switch to them
+RUN sed -i \
+  -e 's|deb.debian.org/debian-security|archive.debian.org/debian-security|g' \
+  -e 's|deb.debian.org/debian|archive.debian.org/debian|g' \
+  /etc/apt/sources.list
 RUN apt-get update && apt-get install --no-install-recommends -y \
     curl ca-certificates openssl git libarchive-tools g++ build-essential procps python3 && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 
 RUN mkdir -p /base/dc/bundle/programs/server && chown -R mt:mt /base
 
-# Meteor 2.16 matches app/.meteor/release. The installer's tar call is swapped for bsdtar,
-# which copes with container filesystems that reject the ownership bits in the tarball.
 USER mt
-RUN curl -fsSL https://install.meteor.com/\?release\=2.16 -o /tmp/install-meteor.sh && \
+# this is the version specified in .meteor/release
+RUN curl -fsSL https://install.meteor.com/\?release\=2.12 -o /tmp/install-meteor.sh && \
     sed -i "s/tar -xzf.*/bsdtar -xf \"\$TARBALL_FILE\" -C \"\$INSTALL_TMPDIR\"/g" /tmp/install-meteor.sh && \
     sh /tmp/install-meteor.sh && rm /tmp/install-meteor.sh
 
-COPY --chown=mt:mt app /base/app
-
+# we will pull right from the source
+RUN git clone -b master --single-branch https://github.com/ThaumRystra/DiceCloud DiceCloud
+RUN mv /base/DiceCloud/app /base/app
+RUN rm -rf /base/DiceCloud
 WORKDIR /base/app
 RUN export PATH=$PATH:/base/.meteor && \
     meteor npm ci --omit=dev && \
@@ -66,13 +45,12 @@ RUN npm install && npm ci --omit=dev && npm uninstall fibers && \
     find . -type d -name "tests" -exec rm -rf {} + && npm cache clean --force
 
 # ===== STAGE 2: Runtime =====
-# Node 14 is what Meteor 2.16 targets. The original recipe ran on node:15-alpine, which
-# cannot load the `node:assert` import that develop now has in server code.
-FROM node:14-alpine AS runtime
+# use alpine for runtime to get a smaller container
+FROM node:14.21.3-alpine3.16 AS runtime
 
 LABEL org.opencontainers.image.title="DiceCloud" \
-      org.opencontainers.image.description="DiceCloud v2 self-hosted build" \
-      org.opencontainers.image.source="https://github.com/faultoverload/DiceCloud" \
+      org.opencontainers.image.description="DiceCloud v2 master self-hosted build" \
+      org.opencontainers.image.source="https://github.com/dukrat/dicecloud-faultoverload" \
       org.opencontainers.image.licenses="GPL-3.0"
 
 RUN apk add python3 make g++ git

@@ -7,7 +7,7 @@ const STATE_COLLECTION = 'librarySyncState';
 const STATE_ID = 'state';
 const WRITE_BATCH = 500;
 const DELETE_BATCH = 5000;
-const SUPPORTED_DB_VERSION = 3;
+const SUPPORTED_DB_VERSION = 2;
 
 /** A stable text form of a document: keys sorted, dates as `{ $date: ms }`. Used to compare. */
 export function canonical(value) {

@@ -103,7 +103,9 @@ export async function runSync(config, { log = console.log, dryRun = config.dryRu
           if (fetched.status === 'inaccessible') {
             result = { id, status: 'inaccessible', error: fetched.error, keptLocalCopy: await target.hasLibrary(id), collections: wanted.memberOf.get(id) || [] };
           } else {
-            const { docs, stats } = buildTree(id, fetched.nodes);
+//		  @returns {{ docs: object[], stats: { removedSkipped: number, orphans: number, wrongRoot: number, cycles: number }
+            const { docs, stats } = { docs: fetched.nodes, stats: {removedSkipped: 0, orphans: 0, wrongRoot: 0, cycles: 0 } };
+	    log('${docs}');
             const applied = await target.applyLibrary(id, fromEjson(fetched.meta), docs, { dryRun });
             const nodesChanged = applied.added + applied.changed + applied.removed;
             result = {
