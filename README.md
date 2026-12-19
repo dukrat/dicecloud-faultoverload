@@ -16,6 +16,25 @@ the containers.
 | `dicecloud` | `build` | The app, on port 3000 |
 | `dicecloud-library-sync` | `build` | Copies the community libraries from dicecloud.com and keeps them up to date |
 
+Optionally you can use the images that github built. They are not tested. To do so edit the docker-compose.yml from
+```yaml
+    build:
+      context: .
+```
+to
+```yaml
+    image: ghcr.io/dukrat/dicecloud-mf:master
+```
+and
+```yaml
+    build:
+      context: ./docker/library-sync
+```
+to
+```yaml
+    image: ghcr.io/dukrat/dicecloud-mf-libs:master
+```
+
 ## Quick start
 
 You need Docker with the compose plugin, and a [dicecloud.com](https://dicecloud.com)
