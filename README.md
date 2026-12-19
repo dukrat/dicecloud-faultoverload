@@ -1,6 +1,6 @@
 # DiceCloud, self-hosted
 
-A fork of [ThaumRystra/DiceCloud](https://github.com/ThaumRystra/DiceCloud), the character
+A fork of [ThaumRystra/DiceCloud](https://github.com/ThaumRystra/DiceCloud) and [faultoverload/DiceCloud](https://github.com/faultoverload/DiceCloud), the character
 sheet behind [dicecloud.com](https://dicecloud.com), packaged to run on your own server with
 Docker.
 
@@ -13,81 +13,21 @@ the containers.
 | Service | Image | Purpose |
 | --- | --- | --- |
 | `dicecloud-db` | `mongo:7` | The database |
-| `dicecloud` | `ghcr.io/faultoverload/dicecloud` | The app, on port 3000 |
-| `dicecloud-library-sync` | `ghcr.io/faultoverload/dicecloud-library-sync` | Copies the community libraries from dicecloud.com and keeps them up to date |
-
-Both DiceCloud images are built for `linux/amd64` only.
+| `dicecloud` | `build` | The app, on port 3000 |
+| `dicecloud-library-sync` | `build` | Copies the community libraries from dicecloud.com and keeps them up to date |
 
 ## Quick start
 
 You need Docker with the compose plugin, and a [dicecloud.com](https://dicecloud.com)
 account for copying the community libraries.
 
-**1. Make a folder** and work in it:
+**1. Pull the repo:**
 
 ```bash
-mkdir dicecloud && cd dicecloud
+git clone http://github.com/dukrat/dicecloud-faultoverload
 ```
 
-**2. Create `docker-compose.yml`:**
-
-```yaml
-services:
-  dicecloud-db:
-    image: mongo:7
-    restart: unless-stopped
-    environment:
-      MONGO_INITDB_ROOT_USERNAME: meteor
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?set MONGO_PASSWORD in .env}
-    volumes:
-      - ./data/db:/data/db
-    healthcheck:
-      test: ["CMD-SHELL", "mongosh --quiet --eval \"db.adminCommand('ping').ok\" || exit 1"]
-      interval: 10s
-      timeout: 10s
-      retries: 5
-      start_period: 20s
-
-  dicecloud:
-    image: ghcr.io/faultoverload/dicecloud:latest
-    restart: unless-stopped
-    depends_on:
-      dicecloud-db:
-        condition: service_healthy
-    ports:
-      - "3000:3000"
-    environment:
-      ROOT_URL: ${ROOT_URL:-http://localhost:3000}
-      PORT: "3000"
-      MONGO_URL: mongodb://meteor:${MONGO_PASSWORD}@dicecloud-db:27017/meteor?authSource=admin
-      METEOR_SETTINGS: '{"public":{"environment":"production","disablePatreon":true}}'
-    volumes:
-      - user-images:/app/programs/server/assets/app/userImages
-      - archived-characters:/app/programs/server/assets/app/archiveCreatures
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/ || exit 1"]
-      interval: 15s
-      timeout: 10s
-      retries: 5
-      start_period: 120s
-
-  dicecloud-library-sync:
-    image: ghcr.io/faultoverload/dicecloud-library-sync:latest
-    restart: unless-stopped
-    depends_on:
-      dicecloud:
-        condition: service_healthy
-    environment:
-      MONGO_URL: mongodb://meteor:${MONGO_PASSWORD}@dicecloud-db:27017/meteor?authSource=admin
-    volumes:
-      - ./library-sync.yml:/config/config.yml:ro
-
-volumes:
-  user-images:
-  archived-characters:
-```
-
-**3. Create `.env`** next to it, with a database password of your own. Use letters and
+**2. Create `.env`** next to it, with a database password of your own. Use letters and
 digits only, because it becomes part of a URL (`openssl rand -hex 24` makes one):
 
 ```bash
@@ -97,7 +37,7 @@ ROOT_URL=http://localhost:3000
 
 `ROOT_URL` is the address people will type to reach the app.
 
-**4. Create `library-sync.yml`** with your dicecloud.com login. Do this before starting:
+**3. Create `library-sync.yml`** with your dicecloud.com login. Do this before starting:
 if the file is missing, Docker creates a folder with that name instead.
 
 ```yaml
@@ -115,7 +55,7 @@ schedule:
 The container reads this file as user id 1000, so it has to be readable by that user
 (`chmod 644 library-sync.yml` if in doubt).
 
-**5. Start everything:**
+**4. Start everything:**
 
 ```bash
 docker compose up -d
@@ -125,9 +65,9 @@ docker compose ps
 The app is ready when `docker compose ps` shows `dicecloud` as `healthy`. The library sync
 starts after that.
 
-**6. Open <http://localhost:3000>** and register an account.
+**5. Open <http://localhost:3000>** and register an account.
 
-**7. Subscribe to libraries.** Follow the first sync with
+**6. Subscribe to libraries.** Follow the first sync with
 `docker compose logs -f dicecloud-library-sync`; it ends with a line starting `done:`.
 Copying a library does not subscribe anyone to it: open **Community Libraries** in the
 app (`/community-libraries`) and subscribe to what you want.
@@ -187,9 +127,6 @@ docker compose up -d                  # apply them
 docker compose down                   # stop; the database stays in ./data, uploads in their volumes
 ```
 
-`:latest` follows the `develop` branch of this repository. To stay on one build, use a
-`sha-<short sha>` tag instead.
-
 In the app log, `fatal: not a git repository` at startup is noise from the image, not an error.
 
 ### Backup and restore
@@ -233,66 +170,11 @@ entry can go.
 
 Anyone who can reach the app can register an account.
 
-## Images
-
-Both images are built by GitHub Actions, tested, and pushed to GitHub Container Registry
-only if the tests pass.
-
-| Image | Workflow | Test |
-| --- | --- | --- |
-| `ghcr.io/faultoverload/dicecloud` | `.github/workflows/docker-image.yml` | [Smoke test](docker/smoke-test/README.md) against the built image |
-| `ghcr.io/faultoverload/dicecloud-library-sync` | `.github/workflows/library-sync-image.yml` | Unit tests, then an end-to-end test against the built image |
-
-| Tag | When |
-| --- | --- |
-| `latest` | pushes to `develop` |
-| `<branch>` | pushes to any branch (`/` becomes `-`) |
-| `sha-<short sha>` | every build |
-
-## Building from source
-
-```bash
-git clone https://github.com/faultoverload/DiceCloud && cd DiceCloud
-
-docker build -t dicecloud:local .
-docker/smoke-test/run.sh dicecloud:local
-
-docker build -t dicecloud-library-sync:local docker/library-sync
-(cd docker/library-sync && npm ci && test/run.sh dicecloud-library-sync:local)
-```
-
-The tests need Node 22 or newer.
-
-`Dockerfile` is the recipe from [arbel-arad/DiceCloud](https://github.com/arbel-arad/DiceCloud),
-which also supplied the pinned AWS SDK versions in `app/package.json` and the matching
-`app/package-lock.json`. The build uses Meteor 2.16, and both it and the runtime stage
-(`node:14-alpine`) run Node 14.
-
-Community libraries
--------------------
-
-A new instance has no libraries, and DiceCloud has no way to export them. The
-[library sync sidecar](docker/library-sync/README.md) copies the community libraries from
-dicecloud.com into a self-hosted database and keeps them up to date. It is a second
-container next to the app, configured with one file, published as
-`ghcr.io/faultoverload/dicecloud-library-sync`.
-The `docker-compose.yml` in the root of this repository builds the app from source and
-keeps uploads in the same two volumes. The quick start above does not use it.
-
 ## What this fork changes
 
-Everything else is upstream's `develop` branch.
+Everything else is upstream's `master` branch.
 
-- **Docker images** built, tested and published by CI.
 - **Library sync**, the sidecar described above.
-- **Fixes** for faults that stopped character creation from the community libraries:
-  - properties inserted from a library, or filled into a slot, did not appear on the sheet
-  - slot fillers with a condition were never offered
-  - a point buy never worked out what its rows cost
-  - a trigger fired whether or not its condition was true
-  - a buff remover logged the removal but removed nothing
-  - without a MongoDB oplog, a second change to the same property was not recalculated,
-    and results took up to ten seconds to show
 
 ## License
 
